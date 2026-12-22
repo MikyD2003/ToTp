@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>totp://terminal — Local 2FA Generator</title>
+  <style>
+    :root {
+      --bg-base: #06090e;
+      --glass-bg: rgba(16, 22, 32, 0.58);
+      --glass-border: rgba(255, 255, 255, 0.14);
+      --glass-highlight: rgba(255, 255, 255, 0.25);
+      --accent: #38f2af;
+      --accent-dim: rgba(56, 242, 175, 0.18);
+      --text-main: #e6edf3;
+      --text-muted: #7d8590;
+      --danger: #ff6b6b;
+      --font-mono: "SF Mono", "Fira Code", "JetBrains Mono", Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      overflow: hidden;
+      padding: 1.5rem;
+      position: relative;
+    }
+
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(85px);
+      z-index: 0;
+      opacity: 0.55;
+      animation: float 14s ease-in-out infinite alternate;
+    }
+
+    .orb-1 {
+      width: 340px;
+      height: 340px;
+      background: radial-gradient(circle, #18c98a, #0a4d3c);
+      top: 10%;
+      left: 15%;
+    }
+
+    .orb-2 {
+      width: 380px;
+      height: 380px;
+      background: radial-gradient(circle, #2563eb, #1e1b4b);
+      bottom: 8%;
+      right: 12%;
+      animation-delay: -6s;
+    }
+
+    @keyframes float {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(28px, -24px) scale(1.08); }
+    }
+
+    .terminal {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 560px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(26px) saturate(160%);
+      -webkit-backdrop-filter: blur(26px) saturate(160%);
+      border-radius: 20px;
+      border: 1px solid var(--glass-border);
+      box-shadow:
+        0 25px 50px -12px rgba(0, 0, 0, 0.75),
+        inset 0 1px 1px var(--glass-highlight);
+      overflow: hidden;
+    }
+
+    .terminal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.9rem 1.25rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.03);
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+
+    .badge {
+      font-size: 0.7rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: var(--text-muted);
+    }
+
+    .terminal-body {
+      padding: 1.6rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .prompt-line {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    .prompt-symbol {
+      color: var(--accent);
+      font-weight: bold;
+      margin-right: 0.45rem;
+    }
+
+    .input-wrapper {
+      position: relative;
+      display: flex;
+      align-items: center;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 0.2rem 0.5rem 0.2rem 0.9rem;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .input-wrapper:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-dim);
+    }
+
+    input[type="password"],
+    input[type="text"] {
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      padding: 0.65rem 0;
+    }
+
+    input::placeholder {
+      color: rgba(125, 133, 144, 0.6);
+    }
+
+    .icon-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      padding: 0.4rem 0.6rem;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: color 0.15s, background 0.15s;
+    }
+
+    .icon-btn:hover {
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .output-panel {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 14px;
+      padding: 1.25rem;
+      display: none;
+      flex-direction: column;
+      gap: 0.9rem;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .output-panel.active {
+      display: flex;
+    }
+
+    .account-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .code-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .totp-code {
+      font-size: 2.35rem;
+      font-weight: 700;
+      letter-spacing: 0.22rem;
+      color: var(--accent);
+      text-shadow: 0 0 22px rgba(56, 242, 175, 0.35);
+      user-select: all;
+    }
+
+    .copy-btn {
+      background: var(--accent-dim);
+      color: var(--accent);
+      border: 1px solid rgba(56, 242, 175, 0.4);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 0.6rem 1rem;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .copy-btn:hover {
+      background: var(--accent);
+      color: #05140e;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 100%;
+      background: var(--accent);
+      transition: width 0.25s linear, background-color 0.25s;
+    }
+
+    .error-msg {
+      display: none;
+      font-size: 0.8rem;
+      color: var(--danger);
+      background: rgba(255, 107, 107, 0.1);
+      border: 1px solid rgba(255, 107, 107, 0.25);
+      padding: 0.7rem 0.9rem;
+      border-radius: 10px;
+    }
+
+    .error-msg.active {
+      display: block;
+    }
+
+    .footer-note {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      border-top: 1px solid rgba(255, 255, 255, 0.07);
+      padding-top: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+
+  <main class="terminal">
+    <header class="terminal-header">
+      <div class="header-left">
+        <span class="status-dot"></span>
+        <span>totp://client-vault</span>
+      </div>
+      <span class="badge">100% LOCAL &bull; ZERO NETWORK</span>
+    </header>
+
+    <section class="terminal-body">
+      <div class="prompt-line">
+        <span class="prompt-symbol">$</span>paste your <span style="color: var(--text-main);">otpauth://totp/...</span> URI or raw Base32 secret below:
+      </div>
+
+      <div class="input-wrapper">
+        <input
+          type="password"
+          id="uriInput"
+          placeholder="otpauth://totp/Vercel:you@example.com?secret=..."
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="button" class="icon-btn" id="toggleVisBtn">SHOW</button>
+        <button type="button" class="icon-btn" id="clearBtn">CLR</button>
+      </div>
+
+      <div class="error-msg" id="errorBox"></div>
+
+      <div class="output-panel" id="outputPanel">
+        <div class="account-meta">
+          <span id="accountLabel">Account: Ready</span>
+          <span id="timerLabel">Expires in 30s</span>
+        </div>
+
+        <div class="code-row">
+          <div class="totp-code" id="codeDisplay">000 000</div>
+          <button type="button" class="copy-btn" id="copyBtn">COPY</button>
+        </div>
+
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+      </div>
+
+      <footer class="footer-note">
+        <span>Web Crypto API (HMAC-SHA1/256/512)</span>
+        <span>Memory-only &bull; Clears on reload</span>
+      </footer>
+    </section>
+  </main>
+
+  <script>
+    const uriInput = document.getElementById("uriInput");
+    const toggleVisBtn = document.getElementById("toggleVisBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const errorBox = document.getElementById("errorBox");
+    const outputPanel = document.getElementById("outputPanel");
+    const accountLabel = document.getElementById("accountLabel");
+    const timerLabel = document.getElementById("timerLabel");
+    const codeDisplay = document.getElementById("codeDisplay");
+    const copyBtn = document.getElementById("copyBtn");
+    const progressFill = document.getElementById("progressFill");
+
+    let activeConfig = null;
+    let rawCode = "";
+
+    function base32ToBytes(base32) {
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+      const clean = base32.toUpperCase().replace(/[\s=-]+/g, "");
+      if (!clean || !/^[A-Z2-7]+$/.test(clean)) {
+        throw new Error("Invalid Base32 secret key.");
+      }
+
+      let bits = "";
+      for (const char of clean) {
+        bits += alphabet.indexOf(char).toString(2).padStart(5, "0");
+      }
+
+      const bytes = new Uint8Array(Math.floor(bits.length / 8));
+      for (let i = 0; i < bytes.length; i++) {
+        bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
+      }
+      return bytes;
+    }
+
+    function parseInput(raw) {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+
+      if (trimmed.startsWith("otpauth://")) {
+        const url = new URL(trimmed);
+        if (url.hostname !== "totp") {
+          throw new Error("Only 'otpauth://totp/' URIs are supported.");
+        }
+        const secret = url.searchParams.get("secret");
+        if (!secret) {
+          throw new Error("Missing 'secret' parameter in URI.");
+        }
+
+        const label = decodeURIComponent(url.pathname.replace(/^\/+/, "")) || "TOTP Account";
+        const digits = parseInt(url.searchParams.get("digits") || "6", 10);
+        const period = parseInt(url.searchParams.get("period") || "30", 10);
+        const algoParam = (url.searchParams.get("algorithm") || "SHA1").toUpperCase();
+        const algoMap = { SHA1: "SHA-1", SHA256: "SHA-256", SHA512: "SHA-512" };
+
+        if (!algoMap[algoParam]) {
+          throw new Error(`Unsupported algorithm: ${algoParam}`);
+        }
+
+        return {
+          keyBytes: base32ToBytes(secret),
+          label,
+          digits,
+          period,
+          algorithm: algoMap[algoParam]
+        };
+      }
+
+      return {
+        keyBytes: base32ToBytes(trimmed),
+        label: "Raw Secret Key",
+        digits: 6,
+        period: 30,
+        algorithm: "SHA-1"
+      };
+    }
+
+    async function computeTOTP(config) {
+      const epoch = Math.floor(Date.now() / 1000);
+      const counter = Math.floor(epoch / config.period);
+      const remaining = config.period - (epoch % config.period);
+
+      const counterBuffer = new ArrayBuffer(8);
+      const view = new DataView(counterBuffer);
+      view.setUint32(0, Math.floor(counter / 0x100000000), false);
+      view.setUint32(4, counter >>> 0, false);
+
+      const cryptoKey = await crypto.subtle.importKey(
+        "raw",
+        config.keyBytes,
+        { name: "HMAC", hash: { name: config.algorithm } },
+        false,
+        ["sign"]
+      );
+
+      const signature = await crypto.subtle.sign("HMAC", cryptoKey, counterBuffer);
+      const hmac = new Uint8Array(signature);
+      const offset = hmac[hmac.length - 1] & 0x0f;
+
+      const binary =
+        ((hmac[offset] & 0x7f) << 24) |
+        ((hmac[offset + 1] & 0xff) << 16) |
+        ((hmac[offset + 2] & 0xff) << 8) |
+        (hmac[offset + 3] & 0xff);
+
+      const code = (binary % Math.pow(10, config.digits))
+        .toString()
+        .padStart(config.digits, "0");
+
+      return { code, remaining };
+    }
+
+    async function refreshUI() {
+      if (!activeConfig) return;
+
+      const { code, remaining } = await computeTOTP(activeConfig);
+      rawCode = code;
+      codeDisplay.textContent =
+        code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
+      accountLabel.textContent = activeConfig.label;
+      timerLabel.textContent = `Expires in ${remaining}s`;
+
+      const pct = (remaining / activeConfig.period) * 100;
+      progressFill.style.width = `${pct}%`;
+      progressFill.style.backgroundColor = remaining <= 5 ? "var(--danger)" : "var(--accent)";
+    }
+
+    uriInput.addEventListener("input", async () => {
+      const val = uriInput.value;
+      if (!val.trim()) {
+        activeConfig = null;
+        outputPanel.classList.remove("active");
+        errorBox.classList.remove("active");
+        return;
+      }
+
+      try {
+        activeConfig = parseInput(val);
+        errorBox.classList.remove("active");
+        outputPanel.classList.add("active");
+        await refreshUI();
+      } catch (err) {
+        activeConfig = null;
+        outputPanel.classList.remove("active");
+        errorBox.textContent = `error: ${err.message}`;
+        errorBox.classList.add("active");
+      }
+    });
+
+    toggleVisBtn.addEventListener("click", () => {
+      const isHidden = uriInput.type === "password";
+      uriInput.type = isHidden ? "text" : "password";
+      toggleVisBtn.textContent = isHidden ? "HIDE" : "SHOW";
+    });
+
+    clearBtn.addEventListener("click", () => {
+      uriInput.value = "";
+      activeConfig = null;
+      rawCode = "";
+      outputPanel.classList.remove("active");
+      errorBox.classList.remove("active");
+      uriInput.focus();
+    });
+
+    copyBtn.addEventListener("click", async () => {
+      if (!rawCode) return;
+      await navigator.clipboard.writeText(rawCode);
+      copyBtn.textContent = "COPIED";
+      setTimeout(() => {
+        copyBtn.textContent = "COPY";
+      }, 1500);
+    });
+
+    setInterval(refreshUI, 250);
+  </script>
+</body>
+</html>
