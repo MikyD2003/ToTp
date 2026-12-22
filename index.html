@@ -3,15 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>totp://terminal — Local 2FA Generator</title>
+  <title>totp-glass // Encrypted Local 2FA Terminal</title>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
   <style>
     :root {
       --bg-base: #06090e;
-      --glass-bg: rgba(16, 22, 32, 0.58);
+      --glass-bg: rgba(16, 22, 32, 0.62);
       --glass-border: rgba(255, 255, 255, 0.14);
       --glass-highlight: rgba(255, 255, 255, 0.25);
       --accent: #38f2af;
-      --accent-dim: rgba(56, 242, 175, 0.18);
+      --accent-dim: rgba(56, 242, 175, 0.16);
       --text-main: #e6edf3;
       --text-muted: #7d8590;
       --danger: #ff6b6b;
@@ -32,34 +33,35 @@
       background-color: var(--bg-base);
       color: var(--text-main);
       font-family: var(--font-mono);
-      overflow: hidden;
       padding: 1.5rem;
       position: relative;
+      overflow-x: hidden;
     }
 
     .orb {
-      position: absolute;
+      position: fixed;
       border-radius: 50%;
-      filter: blur(85px);
+      filter: blur(90px);
       z-index: 0;
-      opacity: 0.55;
+      opacity: 0.5;
+      pointer-events: none;
       animation: float 14s ease-in-out infinite alternate;
     }
 
     .orb-1 {
-      width: 340px;
-      height: 340px;
+      width: 360px;
+      height: 360px;
       background: radial-gradient(circle, #18c98a, #0a4d3c);
-      top: 10%;
-      left: 15%;
+      top: 8%;
+      left: 12%;
     }
 
     .orb-2 {
-      width: 380px;
-      height: 380px;
+      width: 400px;
+      height: 400px;
       background: radial-gradient(circle, #2563eb, #1e1b4b);
-      bottom: 8%;
-      right: 12%;
+      bottom: 6%;
+      right: 10%;
       animation-delay: -6s;
     }
 
@@ -72,14 +74,14 @@
       position: relative;
       z-index: 1;
       width: 100%;
-      max-width: 560px;
+      max-width: 600px;
       background: var(--glass-bg);
       backdrop-filter: blur(26px) saturate(160%);
       -webkit-backdrop-filter: blur(26px) saturate(160%);
       border-radius: 20px;
       border: 1px solid var(--glass-border);
       box-shadow:
-        0 25px 50px -12px rgba(0, 0, 0, 0.75),
+        0 25px 50px -12px rgba(0, 0, 0, 0.8),
         inset 0 1px 1px var(--glass-highlight);
       overflow: hidden;
     }
@@ -118,17 +120,56 @@
       color: var(--text-muted);
     }
 
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(0, 0, 0, 0.22);
+    }
+
+    .tab-btn {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      padding: 0.8rem 1rem;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all 0.2s;
+    }
+
+    .tab-btn:hover {
+      color: var(--text-main);
+    }
+
+    .tab-btn.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+      background: rgba(56, 242, 175, 0.05);
+    }
+
     .terminal-body {
-      padding: 1.6rem;
+      padding: 1.5rem;
       display: flex;
       flex-direction: column;
-      gap: 1.25rem;
+      gap: 1.15rem;
+    }
+
+    .view-section {
+      display: none;
+      flex-direction: column;
+      gap: 1.1rem;
+    }
+
+    .view-section.active {
+      display: flex;
     }
 
     .prompt-line {
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       color: var(--text-muted);
-      line-height: 1.5;
+      line-height: 1.45;
     }
 
     .prompt-symbol {
@@ -137,14 +178,39 @@
       margin-right: 0.45rem;
     }
 
+    .drop-zone {
+      border: 1.5px dashed rgba(255, 255, 255, 0.2);
+      border-radius: 14px;
+      padding: 1.25rem;
+      text-align: center;
+      background: rgba(0, 0, 0, 0.25);
+      cursor: pointer;
+      transition: all 0.2s;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .drop-zone:hover,
+    .drop-zone.dragover {
+      border-color: var(--accent);
+      background: rgba(56, 242, 175, 0.07);
+      color: var(--text-main);
+    }
+
+    .drop-zone strong {
+      color: var(--accent);
+      display: block;
+      margin-bottom: 0.3rem;
+      font-size: 0.85rem;
+    }
+
     .input-wrapper {
-      position: relative;
       display: flex;
       align-items: center;
       background: rgba(0, 0, 0, 0.35);
       border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 12px;
-      padding: 0.2rem 0.5rem 0.2rem 0.9rem;
+      padding: 0.15rem 0.5rem 0.15rem 0.85rem;
       transition: border-color 0.2s, box-shadow 0.2s;
     }
 
@@ -154,19 +220,28 @@
     }
 
     input[type="password"],
-    input[type="text"] {
+    input[type="text"],
+    textarea {
       width: 100%;
       background: transparent;
       border: none;
       outline: none;
       color: var(--text-main);
       font-family: var(--font-mono);
-      font-size: 0.88rem;
+      font-size: 0.84rem;
       padding: 0.65rem 0;
     }
 
-    input::placeholder {
-      color: rgba(125, 133, 144, 0.6);
+    textarea {
+      resize: vertical;
+      min-height: 76px;
+      line-height: 1.4;
+      word-break: break-all;
+    }
+
+    input::placeholder,
+    textarea::placeholder {
+      color: rgba(125, 133, 144, 0.55);
     }
 
     .icon-btn {
@@ -174,10 +249,11 @@
       border: none;
       color: var(--text-muted);
       font-family: var(--font-mono);
-      font-size: 0.75rem;
-      padding: 0.4rem 0.6rem;
+      font-size: 0.72rem;
+      padding: 0.4rem 0.55rem;
       border-radius: 8px;
       cursor: pointer;
+      white-space: nowrap;
       transition: color 0.15s, background 0.15s;
     }
 
@@ -186,14 +262,54 @@
       background: rgba(255, 255, 255, 0.08);
     }
 
+    .action-btn {
+      background: var(--accent-dim);
+      color: var(--accent);
+      border: 1px solid rgba(56, 242, 175, 0.4);
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 0.7rem 1rem;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .action-btn:hover {
+      background: var(--accent);
+      color: #05140e;
+    }
+
+    .secondary-btn {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-main);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      padding: 0.55rem 0.85rem;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .secondary-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .row-actions {
+      display: flex;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+
     .output-panel {
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 14px;
-      padding: 1.25rem;
+      padding: 1.2rem;
       display: none;
       flex-direction: column;
-      gap: 0.9rem;
+      gap: 0.85rem;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
     }
 
@@ -205,7 +321,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       color: var(--text-muted);
     }
 
@@ -217,30 +333,12 @@
     }
 
     .totp-code {
-      font-size: 2.35rem;
+      font-size: 2.2rem;
       font-weight: 700;
-      letter-spacing: 0.22rem;
+      letter-spacing: 0.2rem;
       color: var(--accent);
       text-shadow: 0 0 22px rgba(56, 242, 175, 0.35);
       user-select: all;
-    }
-
-    .copy-btn {
-      background: var(--accent-dim);
-      color: var(--accent);
-      border: 1px solid rgba(56, 242, 175, 0.4);
-      font-family: var(--font-mono);
-      font-size: 0.8rem;
-      font-weight: 600;
-      padding: 0.6rem 1rem;
-      border-radius: 10px;
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-
-    .copy-btn:hover {
-      background: var(--accent);
-      color: #05140e;
     }
 
     .progress-track {
@@ -258,28 +356,36 @@
       transition: width 0.25s linear, background-color 0.25s;
     }
 
-    .error-msg {
+    .status-msg {
       display: none;
-      font-size: 0.8rem;
+      font-size: 0.78rem;
+      padding: 0.65rem 0.85rem;
+      border-radius: 10px;
+      line-height: 1.4;
+    }
+
+    .status-msg.error {
+      display: block;
       color: var(--danger);
       background: rgba(255, 107, 107, 0.1);
       border: 1px solid rgba(255, 107, 107, 0.25);
-      padding: 0.7rem 0.9rem;
-      border-radius: 10px;
     }
 
-    .error-msg.active {
+    .status-msg.success {
       display: block;
+      color: var(--accent);
+      background: rgba(56, 242, 175, 0.08);
+      border: 1px solid rgba(56, 242, 175, 0.25);
     }
 
     .footer-note {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       color: var(--text-muted);
       border-top: 1px solid rgba(255, 255, 255, 0.07);
-      padding-top: 0.9rem;
+      padding-top: 0.85rem;
     }
   </style>
 </head>
@@ -291,29 +397,98 @@
     <header class="terminal-header">
       <div class="header-left">
         <span class="status-dot"></span>
-        <span>totp://client-vault</span>
+        <span>totp-glass // local-vault</span>
       </div>
-      <span class="badge">100% LOCAL &bull; ZERO NETWORK</span>
+      <span class="badge">AES-256-GCM &bull; CLIENT-ONLY</span>
     </header>
 
+    <nav class="tabs">
+      <button type="button" class="tab-btn active" data-tab="setupView">1. Scan / Encrypt</button>
+      <button type="button" class="tab-btn" data-tab="unlockView">2. Unlock / Restore</button>
+    </nav>
+
     <section class="terminal-body">
-      <div class="prompt-line">
-        <span class="prompt-symbol">$</span>paste your <span style="color: var(--text-main);">otpauth://totp/...</span> URI or raw Base32 secret below:
+      <div class="view-section active" id="setupView">
+        <div class="prompt-line">
+          <span class="prompt-symbol">$</span>drop, select, or paste (<kbd>Ctrl+V</kbd>) a 2FA QR screenshot, or paste your <span style="color:var(--text-main);">otpauth://</span> URI:
+        </div>
+
+        <div class="drop-zone" id="dropZone">
+          <strong>[ DROP QR IMAGE OR CLICK TO BROWSE ]</strong>
+          <span>Decoded offline on local canvas &bull; Never uploaded</span>
+          <input type="file" id="qrFileInput" accept="image/*" hidden />
+        </div>
+
+        <div class="input-wrapper">
+          <input
+            type="password"
+            id="uriInput"
+            placeholder="otpauth://totp/Vercel:you@example.com?secret=..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="button" class="icon-btn" id="toggleUriBtn">SHOW</button>
+          <button type="button" class="icon-btn" id="clearUriBtn">CLR</button>
+        </div>
+
+        <div class="prompt-line">
+          <span class="prompt-symbol">$</span>set encryption password to save in localStorage &amp; export Base64 backup:
+        </div>
+
+        <div class="input-wrapper">
+          <input
+            type="password"
+            id="encryptPassInput"
+            placeholder="Enter vault password..."
+            autocomplete="new-password"
+          />
+          <button type="button" class="action-btn" id="encryptSaveBtn" style="margin: 0.25rem 0;">ENCRYPT &amp; SAVE</button>
+        </div>
+
+        <div id="backupBox" style="display:none; flex-direction:column; gap:0.65rem;">
+          <div class="prompt-line">
+            <span class="prompt-symbol">&gt;</span>portable encrypted Base64 payload (saved to localStorage):
+          </div>
+          <div class="input-wrapper" style="padding: 0.4rem 0.75rem;">
+            <textarea id="base64Output" readonly></textarea>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="action-btn" id="copyBase64Btn">COPY BASE64</button>
+            <button type="button" class="secondary-btn" id="wipeStorageBtn">WIPE LOCALSTORAGE</button>
+          </div>
+        </div>
       </div>
 
-      <div class="input-wrapper">
-        <input
-          type="password"
-          id="uriInput"
-          placeholder="otpauth://totp/Vercel:you@example.com?secret=..."
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <button type="button" class="icon-btn" id="toggleVisBtn">SHOW</button>
-        <button type="button" class="icon-btn" id="clearBtn">CLR</button>
+      <div class="view-section" id="unlockView">
+        <div class="prompt-line">
+          <span class="prompt-symbol">$</span>encrypted Base64 payload (auto-loaded from localStorage if found, or paste from another device):
+        </div>
+
+        <div class="input-wrapper" style="padding: 0.4rem 0.75rem;">
+          <textarea
+            id="base64Input"
+            placeholder="Paste encrypted Base64 backup string here..."
+            spellcheck="false"
+          ></textarea>
+        </div>
+
+        <div class="input-wrapper">
+          <input
+            type="password"
+            id="decryptPassInput"
+            placeholder="Enter vault password to unlock..."
+            autocomplete="current-password"
+          />
+          <button type="button" class="action-btn" id="decryptBtn" style="margin: 0.25rem 0;">UNLOCK</button>
+        </div>
+
+        <div class="row-actions">
+          <button type="button" class="secondary-btn" id="loadStorageBtn">LOAD FROM LOCALSTORAGE</button>
+          <button type="button" class="secondary-btn" id="clearUnlockBtn">CLEAR</button>
+        </div>
       </div>
 
-      <div class="error-msg" id="errorBox"></div>
+      <div class="status-msg" id="statusMsg"></div>
 
       <div class="output-panel" id="outputPanel">
         <div class="account-meta">
@@ -323,7 +498,7 @@
 
         <div class="code-row">
           <div class="totp-code" id="codeDisplay">000 000</div>
-          <button type="button" class="copy-btn" id="copyBtn">COPY</button>
+          <button type="button" class="action-btn" id="copyCodeBtn">COPY CODE</button>
         </div>
 
         <div class="progress-track">
@@ -332,26 +507,86 @@
       </div>
 
       <footer class="footer-note">
-        <span>Web Crypto API (HMAC-SHA1/256/512)</span>
-        <span>Memory-only &bull; Clears on reload</span>
+        <span>PBKDF2-SHA256 (250k) + AES-256-GCM</span>
+        <span>jsQR + Web Crypto API</span>
       </footer>
     </section>
   </main>
 
+  <canvas id="qrCanvas" hidden></canvas>
+
   <script>
+    const STORAGE_KEY = "totp_glass_encrypted_vault_v1";
+
+    const tabBtns = document.querySelectorAll(".tab-btn");
+    const views = document.querySelectorAll(".view-section");
+    const dropZone = document.getElementById("dropZone");
+    const qrFileInput = document.getElementById("qrFileInput");
+    const qrCanvas = document.getElementById("qrCanvas");
     const uriInput = document.getElementById("uriInput");
-    const toggleVisBtn = document.getElementById("toggleVisBtn");
-    const clearBtn = document.getElementById("clearBtn");
-    const errorBox = document.getElementById("errorBox");
+    const toggleUriBtn = document.getElementById("toggleUriBtn");
+    const clearUriBtn = document.getElementById("clearUriBtn");
+    const encryptPassInput = document.getElementById("encryptPassInput");
+    const encryptSaveBtn = document.getElementById("encryptSaveBtn");
+    const backupBox = document.getElementById("backupBox");
+    const base64Output = document.getElementById("base64Output");
+    const copyBase64Btn = document.getElementById("copyBase64Btn");
+    const wipeStorageBtn = document.getElementById("wipeStorageBtn");
+
+    const base64Input = document.getElementById("base64Input");
+    const decryptPassInput = document.getElementById("decryptPassInput");
+    const decryptBtn = document.getElementById("decryptBtn");
+    const loadStorageBtn = document.getElementById("loadStorageBtn");
+    const clearUnlockBtn = document.getElementById("clearUnlockBtn");
+
+    const statusMsg = document.getElementById("statusMsg");
     const outputPanel = document.getElementById("outputPanel");
     const accountLabel = document.getElementById("accountLabel");
     const timerLabel = document.getElementById("timerLabel");
     const codeDisplay = document.getElementById("codeDisplay");
-    const copyBtn = document.getElementById("copyBtn");
+    const copyCodeBtn = document.getElementById("copyCodeBtn");
     const progressFill = document.getElementById("progressFill");
 
     let activeConfig = null;
     let rawCode = "";
+
+    function showStatus(text, type = "success") {
+      statusMsg.textContent = text;
+      statusMsg.className = `status-msg ${type}`;
+    }
+
+    function clearStatus() {
+      statusMsg.className = "status-msg";
+      statusMsg.textContent = "";
+    }
+
+    tabBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tabBtns.forEach((b) => b.classList.remove("active"));
+        views.forEach((v) => v.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(btn.dataset.tab).classList.add("active");
+        clearStatus();
+      });
+    });
+
+    function bytesToBase64(bytes) {
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary);
+    }
+
+    function base64ToBytes(b64) {
+      const clean = b64.trim().replace(/\s+/g, "");
+      const binary = atob(clean);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return bytes;
+    }
 
     function base32ToBytes(base32) {
       const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -372,7 +607,7 @@
       return bytes;
     }
 
-    function parseInput(raw) {
+    function parseTotpInput(raw) {
       const trimmed = raw.trim();
       if (!trimmed) return null;
 
@@ -397,6 +632,7 @@
         }
 
         return {
+          rawUri: trimmed,
           keyBytes: base32ToBytes(secret),
           label,
           digits,
@@ -406,6 +642,7 @@
       }
 
       return {
+        rawUri: trimmed,
         keyBytes: base32ToBytes(trimmed),
         label: "Raw Secret Key",
         digits: 6,
@@ -413,6 +650,251 @@
         algorithm: "SHA-1"
       };
     }
+
+    async function deriveAesKey(password, salt) {
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey(
+        "raw",
+        enc.encode(password),
+        "PBKDF2",
+        false,
+        ["deriveKey"]
+      );
+
+      return crypto.subtle.deriveKey(
+        {
+          name: "PBKDF2",
+          salt,
+          iterations: 250000,
+          hash: "SHA-256"
+        },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+    }
+
+    async function encryptPayload(plaintext, password) {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveAesKey(password, salt);
+      const enc = new TextEncoder();
+
+      const ciphertext = new Uint8Array(
+        await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(plaintext))
+      );
+
+      const packed = new Uint8Array(salt.length + iv.length + ciphertext.length);
+      packed.set(salt, 0);
+      packed.set(iv, salt.length);
+      packed.set(ciphertext, salt.length + iv.length);
+
+      return bytesToBase64(packed);
+    }
+
+    async function decryptPayload(b64String, password) {
+      const packed = base64ToBytes(b64String);
+      if (packed.length < 29) {
+        throw new Error("Encrypted Base64 payload is too short or corrupted.");
+      }
+
+      const salt = packed.slice(0, 16);
+      const iv = packed.slice(16, 28);
+      const ciphertext = packed.slice(28);
+
+      const key = await deriveAesKey(password, salt);
+      const decryptedBuffer = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv },
+        key,
+        ciphertext
+      );
+
+      return new TextDecoder().decode(decryptedBuffer);
+    }
+
+    function decodeQrFile(file) {
+      if (!file || !file.type.startsWith("image/")) {
+        showStatus("Please provide a valid image file.", "error");
+        return;
+      }
+
+      if (typeof jsQR !== "function") {
+        showStatus("QR decoder library not loaded. Check internet connection or paste the otpauth:// URI directly.", "error");
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const ctx = qrCanvas.getContext("2d");
+          qrCanvas.width = img.width;
+          qrCanvas.height = img.height;
+          ctx.drawImage(img, 0, 0);
+          const imageData = ctx.getImageData(0, 0, qrCanvas.width, qrCanvas.height);
+          const code = jsQR(imageData.data, imageData.width, imageData.height);
+
+          if (!code || !code.data) {
+            showStatus("No QR code detected in that image. Try a clearer crop.", "error");
+            return;
+          }
+
+          uriInput.value = code.data;
+          activateUri(code.data);
+          showStatus("QR code decoded locally. Set a password below to encrypt & save.", "success");
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    dropZone.addEventListener("click", () => qrFileInput.click());
+    qrFileInput.addEventListener("change", (e) => decodeQrFile(e.target.files[0]));
+
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("dragover");
+    });
+
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("dragover");
+      if (e.dataTransfer.files.length) {
+        decodeQrFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    window.addEventListener("paste", (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith("image/")) {
+          decodeQrFile(item.getAsFile());
+          break;
+        }
+      }
+    });
+
+    async function activateUri(val) {
+      if (!val.trim()) {
+        activeConfig = null;
+        outputPanel.classList.remove("active");
+        return;
+      }
+
+      try {
+        activeConfig = parseTotpInput(val);
+        clearStatus();
+        outputPanel.classList.add("active");
+        await refreshUI();
+      } catch (err) {
+        activeConfig = null;
+        outputPanel.classList.remove("active");
+        showStatus(`error: ${err.message}`, "error");
+      }
+    }
+
+    uriInput.addEventListener("input", () => activateUri(uriInput.value));
+
+    toggleUriBtn.addEventListener("click", () => {
+      const hidden = uriInput.type === "password";
+      uriInput.type = hidden ? "text" : "password";
+      toggleUriBtn.textContent = hidden ? "HIDE" : "SHOW";
+    });
+
+    clearUriBtn.addEventListener("click", () => {
+      uriInput.value = "";
+      activeConfig = null;
+      outputPanel.classList.remove("active");
+      clearStatus();
+    });
+
+    encryptSaveBtn.addEventListener("click", async () => {
+      const raw = uriInput.value.trim();
+      const pass = encryptPassInput.value;
+
+      if (!raw) {
+        showStatus("Scan a QR image or paste an otpauth:// URI first.", "error");
+        return;
+      }
+      if (pass.length < 4) {
+        showStatus("Use a password of at least 4 characters.", "error");
+        return;
+      }
+
+      try {
+        parseTotpInput(raw);
+        const encryptedB64 = await encryptPayload(raw, pass);
+        localStorage.setItem(STORAGE_KEY, encryptedB64);
+        base64Output.value = encryptedB64;
+        base64Input.value = encryptedB64;
+        backupBox.style.display = "flex";
+        showStatus("Encrypted with AES-256-GCM and saved to localStorage.", "success");
+      } catch (err) {
+        showStatus(`Encryption failed: ${err.message}`, "error");
+      }
+    });
+
+    copyBase64Btn.addEventListener("click", async () => {
+      if (!base64Output.value) return;
+      await navigator.clipboard.writeText(base64Output.value);
+      copyBase64Btn.textContent = "COPIED!";
+      setTimeout(() => { copyBase64Btn.textContent = "COPY BASE64"; }, 1500);
+    });
+
+    wipeStorageBtn.addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_KEY);
+      base64Output.value = "";
+      base64Input.value = "";
+      backupBox.style.display = "none";
+      showStatus("Removed encrypted vault from localStorage.", "success");
+    });
+
+    decryptBtn.addEventListener("click", async () => {
+      const b64 = base64Input.value.trim();
+      const pass = decryptPassInput.value;
+
+      if (!b64) {
+        showStatus("Paste an encrypted Base64 string first.", "error");
+        return;
+      }
+      if (!pass) {
+        showStatus("Enter your vault password.", "error");
+        return;
+      }
+
+      try {
+        const decryptedUri = await decryptPayload(b64, pass);
+        localStorage.setItem(STORAGE_KEY, b64);
+        await activateUri(decryptedUri);
+        showStatus("Vault unlocked! Live 2FA code active.", "success");
+      } catch (err) {
+        activeConfig = null;
+        outputPanel.classList.remove("active");
+        showStatus("Decryption failed: wrong password or corrupted Base64 data.", "error");
+      }
+    });
+
+    loadStorageBtn.addEventListener("click", () => {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (!saved) {
+        showStatus("No encrypted vault found in this browser's localStorage.", "error");
+        return;
+      }
+      base64Input.value = saved;
+      showStatus("Loaded encrypted Base64 payload from localStorage.", "success");
+    });
+
+    clearUnlockBtn.addEventListener("click", () => {
+      base64Input.value = "";
+      decryptPassInput.value = "";
+      activeConfig = null;
+      outputPanel.classList.remove("active");
+      clearStatus();
+    });
 
     async function computeTOTP(config) {
       const epoch = Math.floor(Date.now() / 1000);
@@ -464,51 +946,21 @@
       progressFill.style.backgroundColor = remaining <= 5 ? "var(--danger)" : "var(--accent)";
     }
 
-    uriInput.addEventListener("input", async () => {
-      const val = uriInput.value;
-      if (!val.trim()) {
-        activeConfig = null;
-        outputPanel.classList.remove("active");
-        errorBox.classList.remove("active");
-        return;
-      }
-
-      try {
-        activeConfig = parseInput(val);
-        errorBox.classList.remove("active");
-        outputPanel.classList.add("active");
-        await refreshUI();
-      } catch (err) {
-        activeConfig = null;
-        outputPanel.classList.remove("active");
-        errorBox.textContent = `error: ${err.message}`;
-        errorBox.classList.add("active");
-      }
-    });
-
-    toggleVisBtn.addEventListener("click", () => {
-      const isHidden = uriInput.type === "password";
-      uriInput.type = isHidden ? "text" : "password";
-      toggleVisBtn.textContent = isHidden ? "HIDE" : "SHOW";
-    });
-
-    clearBtn.addEventListener("click", () => {
-      uriInput.value = "";
-      activeConfig = null;
-      rawCode = "";
-      outputPanel.classList.remove("active");
-      errorBox.classList.remove("active");
-      uriInput.focus();
-    });
-
-    copyBtn.addEventListener("click", async () => {
+    copyCodeBtn.addEventListener("click", async () => {
       if (!rawCode) return;
       await navigator.clipboard.writeText(rawCode);
-      copyBtn.textContent = "COPIED";
-      setTimeout(() => {
-        copyBtn.textContent = "COPY";
-      }, 1500);
+      copyCodeBtn.textContent = "COPIED!";
+      setTimeout(() => { copyCodeBtn.textContent = "COPY CODE"; }, 1500);
     });
+
+    const existingVault = localStorage.getItem(STORAGE_KEY);
+    if (existingVault) {
+      base64Input.value = existingVault;
+      tabBtns.forEach((b) => b.classList.remove("active"));
+      views.forEach((v) => v.classList.remove("active"));
+      document.querySelector('[data-tab="unlockView"]').classList.add("active");
+      document.getElementById("unlockView").classList.add("active");
+    }
 
     setInterval(refreshUI, 250);
   </script>
